@@ -1,0 +1,147 @@
+\\ Independent local calculations in the ramified Eisenstein factor.
+\\ q-expansion spectral projection for symmetric-square values.
+\\ Integral Manin-symbol lattice for completed standard L-value ratios.
+\\ gp -q -s 600M check-sym2-rank-two.gp
+read("kernel-helpers.gp");
+
+rank_two_projector(k,p,prec) = {
+  my(d=k\12-(k%12==2),Q=q_basis(p,k,2*d,prec),C=matrix(d,d,i,j,Q[j][i]),R=Mod(1,p^prec));
+  my(B=matrix(d,d,i,j,Q[j][2*i]+if(i%2==0,2^(k-1)*Q[j][i\2],0)));
+  my(x='x,x0=lift(Mod(1+2^(k-1),p)),N=C^-1*B-x0*matid(d),P=lift(charpoly(N,x)),G0=Mod(P,p)\x^2);
+  if(Mod(P,p)!=x^2*G0 || polcoef(G0,0)==0,error("No isolated rank-two block"));
+  my(F=x^2,G=lift(G0),inv=Mod(G0,x^2)^(-1),diff,fcorr,gcorr);
+  for(n=1,prec-1,
+    diff=Mod((P-F*G)/p^n,p);
+    fcorr=lift(lift(Mod(diff,x^2)*inv));
+    gcorr=lift((diff-fcorr*G0)\x^2);
+    F+=p^n*fcorr;G+=p^n*gcorr);
+  if(R*F*G!=R*P,error("Factor Hensel check"));
+  my(ginv=lift(Mod(R*G,R*F)^(-1)),e_poly=ginv*R*G,e=matid(d)*0);
+  e=subst(e_poly,x,N);
+  if(e*e!=e || subst(R*F,x,N)*e!=0*e,error("Projection check"));
+  [F,N,e,e_poly,Q,C^-1,C[1,],x0]
+}
+
+period_block(p,k,prec,S) = {
+  my(M=msinit(1,k,-1),C=mscuspidal(M),d=#C[1],w=k-2,T2=mshecke(M,2,C),top=100);
+  my(js=vector(w/2,i,2*i-1),polys=vector(d,j,mseval(M,C[1][,j],[0,oo])));
+  my(W0=matrix(#js,d,i,j,polcoef(polys[j],w-js[i])),W=W0*(1+O(p^top)),B=matid(d));
+  my(pivots=vector(d),pivotvalue,pivotv,row,col,temp);
+  for(j=1,d,
+    pivotv=oo;
+    for(m=j,d, for(i=1,#js,
+      if(valuation(W[i,m],p)<pivotv,pivotv=valuation(W[i,m],p);row=i;col=m)));
+    if(pivotv==oo,error("Non-full-rank map to periods"));
+    if(j!=col,temp=W[,j];W[,j]=W[,col];W[,col]=temp;temp=B[,j];B[,j]=B[,col];B[,col]=temp);
+    pivots[j]=row;pivotvalue=W[row,j];
+    W[,j]/=pivotvalue;B[,j]/=pivotvalue;
+    for(m=j+1,d,temp=W[row,m];W[,m]-=temp*W[,j];B[,m]-=temp*B[,j]);
+  );
+  my(WP=matrix(d,d,i,j,W[pivots[i],j]),image=W0*T2*B);
+  my(thisT=WP^-1*matrix(d,d,i,j,image[pivots[i],j]));
+  for(i=1,d,for(j=1,d,
+    if(valuation(thisT[i,j],p)<0 || padicprec(thisT[i,j],p)<prec,error("T2 integrality or precision failure"))));
+  my(N=Mod(lift(thisT),p^prec)-S[8]*matid(d),W_mod=Mod(lift(W),p^prec),F=S[1],x='x);
+  if(charpoly(N,x)!=charpoly(S[2],x),error("Period Hecke characteristic polynomial disagrees"));
+  my(e=subst(S[4],x,N),A=W_mod*N*e,Z=W_mod*e,xi=Mod(x,F),xi_conj=-polcoef(F,1)-xi);
+  if(e*e!=e || subst(Mod(1,p^prec)*F,x,N)*e!=0*e,error("Period projector check"));
+  col=0;
+  for(j=1,d,
+    if(vecmax(vector(#js,i,lift(Mod(lift(A[i,j]),p)))),col=j;break));
+  if(!col,error("No unit boundary period in the projected eigenvectors"));
+  my(vals=vector(#js,i,lift(A[i,col])-xi_conj*lift(Z[i,col])));
+  for(i=1,#js,vals[i]/=binomial(w,js[i]));
+  vals
+}
+
+cohen_modular(k,r,L,p,prec) = {
+  my(R=Mod(1,p^prec),B=R*bernpol(r,'u),hs=Map(),scale=1,ber0=bernfrac(2*r)/(2*r),H);
+  if(valuation(ber0,p)<0,scale=p^(-valuation(ber0,p)));
+  H=vector(4*L+1,i,
+    my(n=i-1,d0=-n,D,C,f,s=0);
+    if(n==0,-R*(scale*ber0),
+      if(d0%4!=0 && d0%4!=1,0,
+        D=coredisc(d0);C=abs(D);f=sqrtint(d0/D);
+        if(!mapisdefined(hs,D,&s),
+          for(a=1,C,s+=kronecker(D,a)*subst(B,'u,R*a/C));
+          s*=-(R*C)^(r-1)/r;mapput(hs,D,s));
+        scale*s*sumdiv(f,b,moebius(b)*kronecker(D,b)*b^(r-1)*sigma(f/b,2*r-1)))));
+  my(V=vector(L,n,sum(t=-sqrtint(4*n),sqrtint(4*n),gegenbauer_coefficient(r,k-r-1,Mod(t,p^prec),Mod(n,p^prec))*H[4*n-t^2+1])));
+  [scale,V]
+}
+
+vpi(z,p) = {
+  my(w=lift(z),a=polcoef(w,0),b=polcoef(w,1));
+  min(if(a,2*valuation(a,p),oo),if(b,1+2*valuation(b,p),oo))
+}
+
+value_residue(z,p) = {
+  if(vpi(z,p)<0,"nonintegral",lift(Mod(polcoef(lift(z),0),p)))
+}
+
+check_rank_two() = {
+  my(p=547,k=486,prec=5,S=rank_two_projector(k,p,prec),F=S[1],x='x,xi=Mod(x,F),xi_conj=-polcoef(F,1)-xi);
+  print("Shifted Eisenstein factor modulo ",p^prec,": ",F);
+  if(valuation(polcoef(F,0),p)!=1 || valuation(polcoef(F,1),p)<1,error("Factor is not Eisenstein"));
+  my(periods=period_block(p,k,prec,S),N=S[2],e=S[3],C=S[6],a1=S[7],d=#S[5],count=0,excluded=0);
+  my(a1e=a1*e,a1Ne=a1*N*e,derivative=xi-xi_conj,tmp);
+  print("Boundary period valuation ",vpi(periods[1],p));
+  my(slist=[488,490,492,494,496,498,500,502,510,520,530,546,560,580,600,620,650,680,700,720,728,740,752,760,762,780,800,816,826,840,860,880,900,920,940,960,966,968],fail_u=List());
+  if(rank_two_all==1,slist=vector(241,i,486+2*i));
+  foreach(slist,s,
+    my(t=s-k+1,j=t-1,r=periods[j/2+1],val_r=vpi(r/periods[1],p));
+    if(s==728,
+      if(val_r!=oo,error("central period should be zero"));
+      print("s=",s," central zero; quotient undefined");excluded++;next);
+    if(val_r==oo,
+      print("s=",s," period zero to working precision; quotient skipped");
+      listput(fail_u,[s,val_r]);next);
+    my(K=cohen_modular(k,t,d+5,p,prec),V=K[2],b=S[6]*V[1..d]~);
+    for(n=d+1,d+5,if(sum(i=1,d,S[5][i][n]*b[i])!=V[n],error("Additional q-coefficient check at ",s)));
+    my(cf=(lift(a1Ne*b)-xi_conj*lift(a1e*b))/(K[1]*derivative));
+    my(R=-cf*((k-1)*s*(2*k-2-s)!*(t-1)!/(2*k!))*(bernfrac(k)/bernfrac(s))*periods[1]/r);
+    my(vB=valuation(bernfrac(s)/s,p),v_R=vpi(R,p),residue=value_residue(R,p),trace_residue=lift(Mod(trace(R),p)));
+    print([s,val_r,vB,v_R,residue,trace_residue, vpi(R+1,p)]);
+    if(s==546 || s==816,excluded++;next);
+    if(val_r>1,listput(fail_u,[s,val_r,v_R,residue]);next);
+    count++;
+    if(val_r!=1 || vB!=0 || v_R!=0 || residue!=p-1 || trace_residue!=p-2,error("Unexpected admissible result at ",s));
+  );
+  print("Admissible: ",count,"; excluded: ",excluded);
+  print("Other exceptions to (U): ",Vec(fail_u));
+};
+
+minus_table(p,k,vals) = {
+  my(w=k-2,z='z,vec=vector(w+1),R=Mod(1,p));
+  for(j=1,#vals,
+    my(a=lift(vals[j])*binomial(w,2*j-1));
+    vec[w-(2*j-1)+1]=R*polcoef(a,0);
+  );
+  my(P=Polrev(vec,z),V=vector(p,i,subst(P,z,Mod(i-1,p))),power=vector(p,i,Mod(i-1,p)^w),inverse=vector(p,i,if(i==1,0,Mod(i-1,p)^(-1))));
+  lift(matrix(p,p,i,j,if(i==1,0,power[i]*V[1+lift((j-1)*inverse[i])])))
+};
+euclid_minus(a,q,p,E0) = {
+  my(n=a,d=q,u=0,d0=1,d1=0,sign=1);
+  while(d,
+    my(t=n\d,d2=(d0+t*d1)%p,r=n-t*d);
+    u+=sign*E0[d2+1,d1+1];sign=-sign;
+    d0=d1;d1=d2;n=d;d=r;
+  );
+  -u
+};
+main_minus() = {
+  my(p=547,k=486,s0=k+2,prec=5,S=rank_two_projector(k,p,prec),vals=period_block(p,k,prec,S),T=minus_table(p,k,vals));
+  my(raw0=Mod(0,p),raw1=Mod(0,p));
+  for(a=1,p-1,
+    my(m=euclid_minus(a,p,p,T));
+    raw0+=Mod(a,p)^(k-1)*m;raw1+=Mod(a,p)^(s0-1)*m);
+  if(!raw1,error("Reference moment zero"));
+  my(Z1=-Mod(bernfrac(p-3)/(p-3),p),Z2=-Mod(bernfrac(s0)/s0,p));
+  my(Dk=Mod((bernfrac(k+p-1)/(k+p-1)-bernfrac(k)/k)/p,p));
+  my(check=raw0/raw1*Z1*Z2);
+  print("Raw moments at x^k and reference, and v-independent x^k: ",[raw0,raw1,check]);
+  print("J(0)Dk(0) from Kubota-Leopoldt: ",-Dk);
+  if(check!=-Dk,error("Minus pole mismatch"));
+};
+main_minus();
+
